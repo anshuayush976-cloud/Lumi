@@ -23,9 +23,9 @@
     </ScrollView>
 
     <FrameLayout android:layout_width="match_parent" android:layout_height="170dp">
-        <View android:id="@+id/orb" android:layout_width="120dp" android:layout_height="120dp"
-            android:layout_gravity="center" android:background="@drawable/orb"
-            android:elevation="12dp" android:contentDescription="Talk to Lumi" />
+        <ImageView android:id="@+id/orb" android:layout_width="150dp" android:layout_height="150dp"
+            android:layout_gravity="center" android:src="@drawable/mochi"
+            android:scaleType="fitCenter" android:contentDescription="Talk to Lumi" />
     </FrameLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

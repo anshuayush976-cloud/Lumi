@@ -180,8 +180,9 @@ class MainActivity : AppCompatActivity() {
         override fun onReadyForSpeech(p: Bundle?) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rms: Float) {
-            val s = 1f + (rms.coerceIn(0f, 10f) / 40f)
-            orb.scaleX = s; orb.scaleY = s
+            // Mochi squishes as you talk: wider and shorter with your voice
+            val s = rms.coerceIn(0f, 10f) / 50f
+            orb.scaleX = 1f + s; orb.scaleY = 1f - s
         }
         override fun onBufferReceived(b: ByteArray?) {}
         override fun onEndOfSpeech() { status.text = "Thinking… 💭" }
@@ -420,8 +421,15 @@ class MainActivity : AppCompatActivity() {
             start()
         }
     }
-    private fun idleGlow() { orb.alpha = 1f; animateOrb(1.06f, 1600) }
-    private fun listeningGlow() { pulse?.cancel(); orb.alpha = 1f }
+    private var bounce: ObjectAnimator? = null
+    /** Mochi bounces gently while waiting. */
+    private fun idleGlow() {
+        orb.alpha = 1f; animateOrb(1.04f, 1600)
+        if (bounce == null) bounce = ObjectAnimator.ofFloat(orb, View.TRANSLATION_Y, 0f, -14f).apply {
+            duration = 900; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start()
+        }
+    }
+    private fun listeningGlow() { pulse?.cancel(); bounce?.cancel(); bounce = null; orb.translationY = 0f; orb.alpha = 1f }
     private fun thinkingGlow() { orb.alpha = 0.85f; animateOrb(1.12f, 450) }
 
     private fun showSettings() {

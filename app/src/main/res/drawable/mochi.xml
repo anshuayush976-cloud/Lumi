@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mochi buddy, shown big on Lumi's main screen -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp" android:height="160dp"
+    android:viewportWidth="160" android:viewportHeight="160">
+    <path android:fillColor="#FF7EB3" android:fillAlpha="0.35" android:pathData="M36,136 a44,6 0 1,1 88,0 a44,6 0 1,1 -88,0 Z" />
+    <path android:fillColor="#FFB86B" android:pathData="M44,70 Q22,60 26,92 Q30,104 44,96 Z" />
+    <path android:fillColor="#FFB86B" android:pathData="M116,70 Q138,60 134,92 Q130,104 116,96 Z" />
+    <path android:fillColor="#FFD9B3" android:pathData="M30,112 Q30,46 80,46 Q130,46 130,112 Q130,132 80,132 Q30,132 30,112 Z" />
+    <path android:fillColor="#FFB86B" android:pathData="M80,52 l4,8 9,1 -7,6 2,9 -8,-5 -8,5 2,-9 -7,-6 9,-1 Z" />
+    <path android:fillColor="#0E0B1F" android:pathData="M56,96 a8,10 0 1,1 16,0 a8,10 0 1,1 -16,0 Z" />
+    <path android:fillColor="#0E0B1F" android:pathData="M88,96 a8,10 0 1,1 16,0 a8,10 0 1,1 -16,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M64,92 a3,3 0 1,1 6,0 a3,3 0 1,1 -6,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M96,92 a3,3 0 1,1 6,0 a3,3 0 1,1 -6,0 Z" />
+    <path android:fillColor="#FF7EB3" android:pathData="M43,108 a7,4 0 1,1 14,0 a7,4 0 1,1 -14,0 Z" />
+    <path android:fillColor="#FF7EB3" android:pathData="M103,108 a7,4 0 1,1 14,0 a7,4 0 1,1 -14,0 Z" />
+    <path android:strokeColor="#0E0B1F" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M76,110 q4,4 8,0" />
+</vector>
