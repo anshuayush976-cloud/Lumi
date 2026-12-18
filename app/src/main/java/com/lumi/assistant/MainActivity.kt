@@ -95,12 +95,13 @@ class MainActivity : AppCompatActivity() {
 
         askPermissions()
         idleGlow()
-        if (prefs.wakeWord && !WakeWordService.running) startWake()
+        // Start "Hey Lumi" quietly if the mic is already allowed; otherwise it starts once you tap Allow.
+        if (prefs.wakeWord && !WakeWordService.running && hasMic()) startWake()
 
         if (prefs.apiKey.isBlank()) {
-            addBubble("Hi! I'm Lumi ✨ Tap the glowing orb and talk to me. To chat about anything, add your free Gemini key in settings (top right).", fromUser = false)
+            addBubble("Hi! I'm Lumi ✨ Tap Mochi and talk to me. To chat about anything, add your free Gemini key in settings (top right).", fromUser = false)
         } else {
-            addBubble("Hi${if (prefs.userName.isNotBlank()) " ${prefs.userName}" else ""}! Tap the orb and talk to me ✨", fromUser = false)
+            addBubble("Hi${if (prefs.userName.isNotBlank()) " ${prefs.userName}" else ""}! Tap Mochi and talk to me ✨", fromUser = false)
         }
         handleLaunch(intent)
     }
@@ -581,6 +582,17 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (hasMic()) {
+            if (prefs.wakeWord && !WakeWordService.running) startWake()
+        } else if (permissions.contains(Manifest.permission.RECORD_AUDIO)) {
+            notice("I can't hear you without the microphone. Open Settings > Apps > Lumi > Permissions > Microphone > Allow.")
+        }
     }
 
     private fun startWake() {

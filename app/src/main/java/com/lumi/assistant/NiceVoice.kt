@@ -57,7 +57,7 @@ class NiceVoice(private val prefs: Prefs) {
                 val c = (URL("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"; doOutput = true
-                    connectTimeout = 10000; readTimeout = 20000
+                    connectTimeout = 5000; readTimeout = 8000   // slow internet: fall back to the phone voice quickly
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-goog-api-key", key)
                 }
