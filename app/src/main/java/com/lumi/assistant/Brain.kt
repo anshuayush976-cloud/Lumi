@@ -60,7 +60,63 @@ class Brain(private val prefs: Prefs) {
         """.trimIndent()
     }
 
-    suspend fun think(userText: String): Thought = withContext(Dispatchers.IO) {
+    suspend fun think(userText: String): Thought =
+        if (prefs.usingOpenRouter) thinkOpenRouter(userText) else thinkGemini(userText)
+
+    /** OpenRouter chat history, in its own (OpenAI-style) format. */
+    private val orHistory = ArrayList<JSONObject>()
+
+    private suspend fun thinkOpenRouter(userText: String): Thought = withContext(Dispatchers.IO) {
+        val key = prefs.orKey
+        if (key.isBlank()) return@withContext Thought(
+            "I need my OpenRouter key. Tap the settings button and paste the key from openrouter.ai.", emptyList())
+        orHistory.add(JSONObject().put("role", "user").put("content", userText))
+        while (orHistory.size > 16) orHistory.removeAt(0)
+        while (orHistory.isNotEmpty() && orHistory[0].optString("role") != "user") orHistory.removeAt(0)
+
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content",
+            systemPrompt().replace("You have Google Search: ALWAYS use it",
+                if (prefs.orSearch) "You have web search: use it" else "You have NO web search. For anything current, briefly say so and offer COMMAND: search <query>. Otherwise use it")))
+        orHistory.forEach { messages.put(it) }
+        val body = JSONObject().put("model", prefs.orModel).put("messages", messages).put("temperature", 0.8)
+        if (prefs.orSearch) body.put("tools", JSONArray().put(JSONObject().put("type", "openrouter:web_search")))
+
+        try {
+            val conn = (URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true
+                connectTimeout = 15000; readTimeout = 60000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("X-Title", "Lumi")
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                orHistory.removeAt(orHistory.size - 1)
+                val reason = try { JSONObject(text).getJSONObject("error").optString("message").take(160) } catch (_: Exception) { "" }
+                return@withContext Thought(when (code) {
+                    401 -> "My OpenRouter key isn't valid. Please check it in settings."
+                    402 -> "OpenRouter says there aren't enough credits for this. Switch off web search or use a free model."
+                    429 -> "The free models are busy right now. Try again in a minute."
+                    else -> "OpenRouter said no, error $code: ${reason.ifBlank { "no reason given" }}."
+                }, emptyList())
+            }
+            val raw0 = JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
+            // Some free models think out loud first; keep only the answer.
+            val raw = raw0.replace(Regex("(?s)<think>.*?</think>"), "").trim()
+            val commands = Regex("(?im)^\\s*COMMAND:\\s*(.+)$").findAll(raw)
+                .map { it.groupValues[1].trim().trim('"') }.filter { it.isNotBlank() }.take(4).toList()
+            val say = raw.replace(Regex("(?im)^\\s*COMMAND:.*$"), "").replace(Regex("[*#_`]"), "").trim().ifBlank { "Done!" }
+            orHistory.add(JSONObject().put("role", "assistant").put("content", raw.ifBlank { say }))
+            Thought(say, commands)
+        } catch (e: Exception) {
+            if (orHistory.isNotEmpty()) orHistory.removeAt(orHistory.size - 1)
+            Thought("Hmm, I couldn't reach my brain. Please check your internet and try again.", emptyList())
+        }
+    }
+
+    private suspend fun thinkGemini(userText: String): Thought = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) {
             return@withContext Thought(

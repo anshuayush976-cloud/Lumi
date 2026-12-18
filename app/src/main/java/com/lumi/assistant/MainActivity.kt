@@ -98,8 +98,8 @@ class MainActivity : AppCompatActivity() {
         // Start "Hey Lumi" quietly if the mic is already allowed; otherwise it starts once you tap Allow.
         if (prefs.wakeWord && !WakeWordService.running && hasMic()) startWake()
 
-        if (prefs.apiKey.isBlank()) {
-            addBubble("Hi! I'm Lumi ✨ Tap Mochi and talk to me. To chat about anything, add your free Gemini key in settings (top right).", fromUser = false)
+        if (prefs.apiKey.isBlank() && prefs.orKey.isBlank()) {
+            addBubble("Hi! I'm Lumi ✨ Tap Mochi and talk to me. To chat about anything, add your free Gemini or OpenRouter key in settings (top right).", fromUser = false)
         } else {
             addBubble("Hi${if (prefs.userName.isNotBlank()) " ${prefs.userName}" else ""}! Tap Mochi and talk to me ✨", fromUser = false)
         }
@@ -507,7 +507,7 @@ class MainActivity : AppCompatActivity() {
         val pad = (20 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
         val name = EditText(this).apply { hint = "Your name (so Lumi can greet you)"; setText(prefs.userName) }
-        val key = EditText(this).apply { hint = "Gemini API key (free at aistudio.google.com)"; setText(prefs.apiKey) }
+        val key = EditText(this).apply { hint = "Gemini API key (optional with OpenRouter; gives the sweet voice)"; setText(prefs.apiKey) }
         val model = EditText(this).apply { hint = "Model"; setText(prefs.model) }
         val access = Button(this).apply {
             text = if (LumiAccessibilityService.isOn) "Phone control: ON ✓" else "Turn on phone control (lock, power off…)"
@@ -570,7 +570,22 @@ class MainActivity : AppCompatActivity() {
                 say("Hi! I'm Lumi. Do you like my voice?")
             }
         }
-        listOf(name, key, model, niceSw, voiceBtn, wake, offline, confirmSw, access, notifAccess, brightness, assistant).forEach { box.addView(it) }
+        val brainBtn = Button(this).apply {
+            fun label() = "AI brain: " + (if (prefs.usingOpenRouter) "OpenRouter" else "Gemini") + " (tap to switch)"
+            text = label()
+            setOnClickListener {
+                prefs.brainProvider = if (prefs.usingOpenRouter) "gemini" else "openrouter"
+                text = label()
+            }
+        }
+        val orKeyBox = EditText(this).apply { hint = "OpenRouter key (openrouter.ai/settings/keys)"; setText(prefs.orKey) }
+        val orModelBox = EditText(this).apply { hint = "OpenRouter model"; setText(prefs.orModel) }
+        val orSearchSw = com.google.android.material.switchmaterial.SwitchMaterial(this).apply {
+            text = "OpenRouter web search (costs credits)"
+            isChecked = prefs.orSearch
+            setOnCheckedChangeListener { _, on -> prefs.orSearch = on }
+        }
+        listOf(name, brainBtn, orKeyBox, orModelBox, orSearchSw, key, model, niceSw, voiceBtn, wake, offline, confirmSw, access, notifAccess, brightness, assistant).forEach { box.addView(it) }
         AlertDialog.Builder(this)
             .setTitle("Lumi settings")
             .setView(ScrollView(this).apply { addView(box) })
@@ -578,6 +593,8 @@ class MainActivity : AppCompatActivity() {
                 prefs.userName = name.text.toString()
                 prefs.apiKey = key.text.toString()
                 prefs.model = model.text.toString()
+                prefs.orKey = orKeyBox.text.toString()
+                prefs.orModel = orModelBox.text.toString()
                 say("Saved! I'm all set${if (prefs.userName.isNotBlank()) ", ${prefs.userName}" else ""}.")
             }
             .setNegativeButton("Cancel", null)

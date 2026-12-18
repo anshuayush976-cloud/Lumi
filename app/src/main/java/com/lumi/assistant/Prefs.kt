@@ -42,6 +42,26 @@ class Prefs(context: Context) {
         get() = sp.getString("voice_name", "Leda") ?: "Leda"
         set(v) = sp.edit().putString("voice_name", v).apply()
 
+    /** Which AI is Lumi's brain: "gemini" or "openrouter". */
+    var brainProvider: String
+        get() = sp.getString("provider", "gemini") ?: "gemini"
+        set(v) = sp.edit().putString("provider", v).apply()
+
+    var orKey: String
+        get() = sp.getString("or_key", "") ?: ""
+        set(v) = sp.edit().putString("or_key", v.trim()).apply()
+
+    var orModel: String
+        get() = sp.getString("or_model", "openrouter/free") ?: "openrouter/free"
+        set(v) = sp.edit().putString("or_model", v.trim().ifEmpty { "openrouter/free" }).apply()
+
+    /** OpenRouter web search costs credits, so it's off unless switched on. */
+    var orSearch: Boolean
+        get() = sp.getBoolean("or_search", false)
+        set(v) = sp.edit().putBoolean("or_search", v).apply()
+
+    val usingOpenRouter get() = brainProvider == "openrouter"
+
     companion object {
         const val DEFAULT_MODEL = "gemini-flash-latest"
     }
