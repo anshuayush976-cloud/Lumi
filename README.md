@@ -32,6 +32,10 @@ Economic Times, BBC, or just "read the news". **Share any article link to Lumi**
 from the start. "Read this page aloud" reads whatever's on your screen word for word.
 Tap the orb or say "Hey Lumi" to stop her reading.
 
+**Sweet voice:** Lumi speaks with a natural young woman's voice from Google Gemini (same free key).
+Choose her voice in settings → **Voice: Leda** (tap to hear the next one: Aoede, Kore, Zephyr, Achernar, Sulafat).
+Long readings (newspapers, articles) use the phone's best female voice, so your free daily limit lasts.
+
 **Personal memory:** "Lumi, remember my exam is on Monday" · "What do you remember?" · "Forget everything".
 
 ## Build & install (about 20 minutes the first time)

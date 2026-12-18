@@ -33,6 +33,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("confirm_send", true)
         set(v) = sp.edit().putBoolean("confirm_send", v).apply()
 
+    /** Use Gemini's natural voice instead of the phone's robot voice. */
+    var niceVoice: Boolean
+        get() = sp.getBoolean("nice_voice", true)
+        set(v) = sp.edit().putBoolean("nice_voice", v).apply()
+
+    var voiceName: String
+        get() = sp.getString("voice_name", "Leda") ?: "Leda"
+        set(v) = sp.edit().putString("voice_name", v).apply()
+
     companion object {
         const val DEFAULT_MODEL = "gemini-flash-latest"
     }

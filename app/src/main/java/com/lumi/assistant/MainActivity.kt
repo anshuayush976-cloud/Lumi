@@ -37,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var commands: CommandProcessor
     private lateinit var brain: Brain
+    private lateinit var voice: NiceVoice
+    private var speakJob: kotlinx.coroutines.Job? = null
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -61,6 +63,7 @@ class MainActivity : AppCompatActivity() {
         commands = CommandProcessor(this, prefs)
         commands.speakLater = { msg -> runOnUiThread { addBubble(msg, fromUser = false); say(msg) } }
         brain = Brain(prefs)
+        voice = NiceVoice(prefs)
 
         orb = findViewById(R.id.orb)
         status = findViewById(R.id.txtStatus)
@@ -78,20 +81,15 @@ class MainActivity : AppCompatActivity() {
         tts = TextToSpeech(this) { st ->
             if (st == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
-                tts?.setPitch(1.15f)   // a little brighter = a little cuter
-                tts?.setSpeechRate(1.0f)
+                pickSweetPhoneVoice()
+                tts?.setPitch(1.12f)   // a little brighter = a little sweeter
+                tts?.setSpeechRate(0.97f)
                 ttsReady = true
             }
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) {
-                runOnUiThread {
-                    if (id != lastUtterance) return@runOnUiThread   // wait for the last piece of a long reading
-                    if (readingJob?.isActive != true && status.text.startsWith("Reading")) status.text = "Tap me and talk ✨"
-                    if (listenAfterSpeaking) { listenAfterSpeaking = false; startListening() }
-                }
-            }
+            override fun onDone(id: String?) { runOnUiThread { afterSpeech(id) } }
             @Deprecated("Deprecated in Java") override fun onError(id: String?) {}
         })
 
@@ -256,10 +254,34 @@ class MainActivity : AppCompatActivity() {
         say(text)
     }
 
+    private fun afterSpeech(id: String?) {
+        if (id != lastUtterance) return   // wait for the last piece of a long reading
+        if (readingJob?.isActive != true && status.text.startsWith("Reading")) status.text = "Tap me and talk ✨"
+        if (listenAfterSpeaking) { listenAfterSpeaking = false; startListening() }
+    }
+
+    /** Short replies use Lumi's sweet Gemini voice; if that's unavailable, the phone's voice. */
     private fun say(text: String) {
-        if (!ttsReady) return
-        lastUtterance = "lumi-${System.currentTimeMillis()}"
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, lastUtterance)
+        val id = "lumi-${System.currentTimeMillis()}"
+        lastUtterance = id
+        tts?.stop(); voice.stop(); speakJob?.cancel()
+        speakJob = lifecycleScope.launch {
+            val clean = text.replace(Regex("[\\p{So}\\p{Cn}]"), "").trim()
+            if (voice.speak(clean)) { afterSpeech(id); return@launch }
+            if (lastUtterance == id && ttsReady) tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, id)
+        }
+    }
+
+    /** Chooses the phone's most natural-sounding female English voice, if it has one. */
+    private fun pickSweetPhoneVoice() {
+        val voices = try { tts?.voices.orEmpty() } catch (_: Exception) { emptySet() }
+        val femaleIds = listOf("female", "en-in-x-ahp", "en-in-x-cxx", "en-in-x-ena", "en-us-x-tpf", "en-us-x-sfg", "en-us-x-tpc", "en-gb-x-gba")
+        val best = voices
+            .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
+            .sortedWith(compareBy({ v -> femaleIds.indexOfFirst { v.name.contains(it, true) }.let { if (it < 0) 99 else it } },
+                { v -> if (v.locale.country == "IN") 0 else 1 }, { v -> -v.quality }))
+            .firstOrNull { v -> femaleIds.any { v.name.contains(it, true) } }
+        if (best != null) tts?.voice = best
     }
 
     // ---------------- reading aloud: newspapers & articles ----------------
@@ -283,6 +305,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopReading() {
         readingJob?.cancel(); readingJob = null
+        speakJob?.cancel(); voice.stop()
         tts?.stop()
     }
 
@@ -483,7 +506,23 @@ class MainActivity : AppCompatActivity() {
             text = if (Settings.System.canWrite(context)) "Brightness control: ON ✓" else "Let Lumi change brightness"
             setOnClickListener { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:$packageName"))) }
         }
-        listOf(name, key, model, wake, offline, confirmSw, access, notifAccess, brightness, assistant).forEach { box.addView(it) }
+        val niceSw = com.google.android.material.switchmaterial.SwitchMaterial(this).apply {
+            text = "Sweet natural voice (uses Gemini key)"
+            isChecked = prefs.niceVoice
+            setOnCheckedChangeListener { _, on -> prefs.niceVoice = on }
+        }
+        val voiceBtn = Button(this).apply {
+            fun label() = "Voice: ${prefs.voiceName} (${NiceVoice.VOICES[prefs.voiceName]}) - tap to change"
+            text = label()
+            setOnClickListener {
+                val names = NiceVoice.VOICES.keys.toList()
+                prefs.voiceName = names[(names.indexOf(prefs.voiceName) + 1) % names.size]
+                text = label()
+                if (key.text.isNotBlank()) prefs.apiKey = key.text.toString()
+                say("Hi! I'm Lumi. Do you like my voice?")
+            }
+        }
+        listOf(name, key, model, niceSw, voiceBtn, wake, offline, confirmSw, access, notifAccess, brightness, assistant).forEach { box.addView(it) }
         AlertDialog.Builder(this)
             .setTitle("Lumi settings")
             .setView(ScrollView(this).apply { addView(box) })
