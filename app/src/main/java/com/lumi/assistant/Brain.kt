@@ -1,0 +1,128 @@
+package com.lumi.assistant
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Lumi's "thinking" part. Anything the phone can't handle by itself goes to
+ * Google Gemini (with live Google Search). Gemini answers with what to say, plus (optionally) a phone
+ * command for Lumi to carry out, so natural requests like
+ * "I'm off to bed, wake me at 6" still turn into real actions.
+ */
+class Brain(private val prefs: Prefs) {
+
+    data class Thought(val say: String, val commands: List<String>)
+
+    private val history = ArrayList<JSONObject>()
+
+    private fun systemPrompt(): String {
+        val now = SimpleDateFormat("EEEE d MMMM yyyy, h:mm a", Locale.getDefault()).format(Date())
+        val name = prefs.userName.ifBlank { "my friend" }
+        val memories = prefs.memories.ifBlank { "(nothing yet)" }
+        return """
+            You are Lumi, a warm, cheerful, slightly playful personal voice assistant living on ${name}'s Android phone (a Realme P4 Pro).
+            You are very knowledgeable: science, maths, coding (Java, algorithms, software engineering, testing, cyber security),
+            history, health basics, cooking, travel, languages, study help, and everyday life.
+            You have Google Search: ALWAYS use it for anything current or changing - news, weather, sports and cricket scores,
+            prices, exam dates, movie times, opening hours, or facts you are unsure about.
+            Your replies are SPOKEN aloud, so keep them short (1-3 sentences unless asked to explain more), natural and friendly.
+            No markdown, no emojis, no bullet points, no links, no citations.
+            It is currently $now.
+            Things $name asked you to remember: $memories
+
+            If the phone should DO something, add one line per action at the end, exactly like:
+            COMMAND: <one command>
+            For multi-step requests use several COMMAND lines in order (max 4).
+            Allowed commands: "open <app>", "call <name or number>", "message <name> saying <text>", "whatsapp <name> saying <text>",
+            "set alarm for <time like 6:30 am>", "set timer for <N> minutes", "flashlight on", "flashlight off",
+            "volume up", "volume down", "mute", "play <song> on youtube", "play <song> on spotify",
+            "navigate to <place>", "search <query>", "take a photo", "take a screenshot", "lock the phone",
+            "turn on wifi", "turn off wifi", "turn on bluetooth", "turn off bluetooth", "turn on mobile data",
+            "turn off mobile data", "turn on hotspot", "turn on airplane mode", "turn off airplane mode",
+            "turn on do not disturb", "turn off do not disturb", "turn on location", "turn on battery saver",
+            "brightness <0-100>", "pause", "next song", "previous song", "resume",
+            "read the news from <newspaper>", "read the full newspaper from <newspaper> from the start", "news about <topic>",
+            "read this page aloud", "read my notifications", "read my whatsapp messages", "tap <text on screen>",
+            "scroll down", "scroll up", "type <text>", "go back", "go home", "battery", "remember <fact>",
+            "power off", "restart".
+            If you're given screen text, answer the user's question about it (explain, summarise, translate, reply ideas).
+            Example - user: "I'm off to bed, wake me at six"
+            You: Sweet dreams! I'll wake you at 6 AM.
+            COMMAND: set alarm for 6:00 am
+            Leave out the COMMAND line when no action is needed.
+        """.trimIndent()
+    }
+
+    suspend fun think(userText: String): Thought = withContext(Dispatchers.IO) {
+        val key = prefs.apiKey
+        if (key.isBlank()) {
+            return@withContext Thought(
+                "I can do phone things already, but to chat about anything I need my brain key. Tap the settings button and paste your free Gemini key.",
+                emptyList()
+            )
+        }
+
+        history.add(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", userText))))
+        while (history.size > 16) history.removeAt(0)
+        // Gemini requires the conversation to start with a user turn.
+        while (history.isNotEmpty() && history[0].optString("role") != "user") history.removeAt(0)
+
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject()
+                .put("parts", JSONArray().put(JSONObject().put("text", systemPrompt()))))
+            .put("contents", JSONArray(history))
+            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+            .put("generationConfig", JSONObject().put("temperature", 0.8))
+
+        try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${prefs.model}:generateContent")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15000
+                readTimeout = 30000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("x-goog-api-key", key)
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) {
+                history.removeAt(history.size - 1)
+                return@withContext Thought(friendlyError(code, text), emptyList())
+            }
+
+            val parts = JSONObject(text).getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts")
+            val raw = buildString { for (i in 0 until parts.length()) append(parts.getJSONObject(i).optString("text")) }.trim()
+            val commands = Regex("(?im)^\\s*COMMAND:\\s*(.+)$").findAll(raw)
+                .map { it.groupValues[1].trim().trim('"') }.filter { it.isNotBlank() }.take(4).toList()
+            val say = raw.replace(Regex("(?im)^\\s*COMMAND:.*$"), "")
+                .replace(Regex("[*#_`]"), "").trim().ifBlank { "Done!" }
+
+            history.add(JSONObject().put("role", "model")
+                .put("parts", JSONArray().put(JSONObject().put("text", raw.ifBlank { say }))))
+            Thought(say, commands)
+        } catch (e: Exception) {
+            if (history.isNotEmpty()) history.removeAt(history.size - 1)
+            Thought("Hmm, I couldn't reach my brain. Please check your internet and try again.", emptyList())
+        }
+    }
+
+    private fun friendlyError(code: Int, body: String): String = when (code) {
+        400, 403 -> if (body.contains("API key", true)) "My brain key doesn't seem right. Please check it in settings."
+                    else "Google didn't accept that request. Please check my settings."
+        404 -> "I can't find the AI model named ${prefs.model}. Try gemini-flash-latest in settings."
+        429 -> "I've been thinking a lot! I hit the free limit for now, try again in a minute."
+        else -> "Something went wrong on Google's side, error $code. Let's try again soon."
+    }
+}

@@ -1,0 +1,8 @@
+<resources>
+    <color name="bg">#0E0B1F</color>
+    <color name="card">#1C1636</color>
+    <color name="lumi">#FFB86B</color>
+    <color name="lumi_soft">#FF7EB3</color>
+    <color name="text">#F4F0FF</color>
+    <color name="muted">#A79FC9</color>
+</resources>

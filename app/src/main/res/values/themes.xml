@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Lumi" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/lumi</item>
+        <item name="colorSecondary">@color/lumi_soft</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+</resources>

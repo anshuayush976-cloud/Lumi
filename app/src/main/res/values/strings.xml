@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Lumi</string>
+    <string name="accessibility_desc">Lets Lumi lock your phone, take screenshots, open the power menu, and power off or restart when you ask by voice. Lumi only acts when you give a command.</string>
+</resources>
