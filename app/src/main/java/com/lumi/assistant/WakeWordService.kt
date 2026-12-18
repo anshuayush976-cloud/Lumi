@@ -81,8 +81,10 @@ class WakeWordService : Service() {
         running = true
         offline = VoskModel.isReady(this)
         val notif = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(7, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        else startForeground(7, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(7, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            else startForeground(7, notif)
+        } catch (e: Exception) { running = false; stopSelf(); return }   // no mic permission yet: don't crash Lumi
 
         if (offline) startOffline() else googleLoop()
     }

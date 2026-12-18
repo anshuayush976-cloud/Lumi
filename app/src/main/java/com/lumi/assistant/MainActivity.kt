@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
 
         askPermissions()
         idleGlow()
-        if (prefs.wakeWord && !WakeWordService.running) WakeWordService.start(this)
+        if (prefs.wakeWord && !WakeWordService.running) startWake()
 
         if (prefs.apiKey.isBlank()) {
             addBubble("Hi! I'm Lumi ✨ Tap the glowing orb and talk to me. To chat about anything, add your free Gemini key in settings (top right).", fromUser = false)
@@ -145,26 +145,71 @@ class MainActivity : AppCompatActivity() {
 
     private fun startListening() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            notice("I need the microphone to hear you. Please tap Allow. If no popup appears, open Settings > Apps > Lumi > Permissions > Microphone > Allow.")
             askPermissions(); return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            say("Speech recognition isn't available. Please install or update the Google app.")
-            return
         }
         stopReading()
         recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(listener)
+        recognizer = makeRecognizer()
+        if (recognizer == null) {
+            // No speech service Lumi can use directly: use Google's own voice-typing popup instead.
+            if (!listenWithPopup()) notice("Your phone has no speech recognition. Please install or update the \"Google\" app and \"Speech Recognition & Synthesis from Google\" from the Play Store, then try again.")
+            return
         }
+        recognizer?.setRecognitionListener(listener)
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        recognizer?.startListening(intent)
+        try { recognizer?.startListening(intent) } catch (e: Exception) {
+            if (!listenWithPopup()) notice("I couldn't start listening: ${e.message}")
+            return
+        }
         listening = true
         status.text = "Listening… 👂"
         listeningGlow()
+    }
+
+    /** Picks a speech service that exists on this phone: Google's first, then any other, then on-device. */
+    private fun makeRecognizer(): SpeechRecognizer? {
+        val google = android.content.ComponentName("com.google.android.googlequicksearchbox",
+            "com.google.android.voicesearch.serviceapi.GoogleRecognitionService")
+        val services = packageManager.queryIntentServices(Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
+            .map { android.content.ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
+        return try {
+            when {
+                services.contains(google) -> SpeechRecognizer.createSpeechRecognizer(this, google)
+                SpeechRecognizer.isRecognitionAvailable(this) -> SpeechRecognizer.createSpeechRecognizer(this)
+                services.isNotEmpty() -> SpeechRecognizer.createSpeechRecognizer(this, services.first())
+                android.os.Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this) ->
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                else -> null
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private val popupLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        idleGlow(); status.text = "Tap me and talk ✨"
+        val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        if (heard.isNotBlank()) process(heard)
+    }
+
+    /** Google's voice-typing popup: works on phones where Lumi can't use the speech service directly. */
+    private fun listenWithPopup(): Boolean = try {
+        popupLauncher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Lumi is listening…"))
+        status.text = "Listening… 👂"; true
+    } catch (_: Exception) { false }
+
+    /** Shows a problem as a chat bubble AND says it, so Lumi never fails silently. */
+    private fun notice(msg: String) {
+        addBubble(msg, fromUser = false)
+        status.text = "Tap me and talk ✨"
+        idleGlow()
+        say(msg)
     }
 
     private fun stopListening() {
@@ -187,11 +232,13 @@ class MainActivity : AppCompatActivity() {
         override fun onError(error: Int) {
             listening = false
             idleGlow()
-            status.text = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't catch that. Tap to try again ✨"
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "No internet for listening. Tap to retry."
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "I need microphone permission."
-                else -> "Tap me and talk ✨"
+            when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> status.text = "I didn't catch that. Tap to try again ✨"
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> notice("I need internet to understand you right now. Please check your connection.")
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> notice("I need microphone permission. Open Settings > Apps > Lumi > Permissions > Microphone > Allow.")
+                SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_SERVER, 12, 13 /* language not supported/unavailable */ ->
+                    if (!listenWithPopup()) notice("My speech service had a problem (code $error). Please update the Google app from the Play Store.")
+                else -> status.text = "Tap me and talk ✨ (code $error)"
             }
         }
         override fun onPartialResults(b: Bundle?) {
@@ -474,7 +521,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = prefs.wakeWord
             setOnCheckedChangeListener { _, on ->
                 prefs.wakeWord = on
-                if (on) { askPermissions(); WakeWordService.start(this@MainActivity) } else WakeWordService.stop(this@MainActivity)
+                if (on) { askPermissions(); startWake() } else WakeWordService.stop(this@MainActivity)
             }
         }
         val offline = Button(this).apply {
@@ -534,6 +581,14 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun startWake() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            notice("For Hey Lumi I need the microphone. Please allow it, then switch Hey Lumi on again.")
+            askPermissions(); return
+        }
+        try { WakeWordService.start(this) } catch (e: Exception) { notice("Hey Lumi couldn't start: ${e.message}") }
     }
 
     private fun askPermissions() {

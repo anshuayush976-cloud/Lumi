@@ -83,19 +83,17 @@ class Brain(private val prefs: Prefs) {
             .put("generationConfig", JSONObject().put("temperature", 0.8))
 
         try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${prefs.model}:generateContent")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 15000
-                readTimeout = 30000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("x-goog-api-key", key)
+            // Try: chosen model with Google Search -> without search -> a known-good fallback model.
+            val attempts = listOf(prefs.model to true, prefs.model to false, "gemini-2.5-flash" to false).distinct()
+            var code = 0; var text = ""
+            for ((model, search) in attempts) {
+                val b = JSONObject(body.toString())
+                if (!search) b.remove("tools")
+                val r = post(model, b, key)
+                code = r.first; text = r.second
+                if (code in 200..299) break
+                if (code == 401 || code == 429 || (code == 400 && text.contains("API key", true))) break  // retrying won't help
             }
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) {
                 history.removeAt(history.size - 1)
                 return@withContext Thought(friendlyError(code, text), emptyList())
@@ -118,11 +116,36 @@ class Brain(private val prefs: Prefs) {
         }
     }
 
-    private fun friendlyError(code: Int, body: String): String = when (code) {
-        400, 403 -> if (body.contains("API key", true)) "My brain key doesn't seem right. Please check it in settings."
-                    else "Google didn't accept that request. Please check my settings."
-        404 -> "I can't find the AI model named ${prefs.model}. Try gemini-flash-latest in settings."
-        429 -> "I've been thinking a lot! I hit the free limit for now, try again in a minute."
-        else -> "Something went wrong on Google's side, error $code. Let's try again soon."
+    private fun post(model: String, body: JSONObject, key: String): Pair<Int, String> {
+        val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 30000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("x-goog-api-key", key)
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        return code to text
     }
+
+    /** Google's own reason, shortened, so Lumi can say what's actually wrong. */
+    private fun googleReason(body: String): String = try {
+        JSONObject(body).getJSONObject("error").optString("message").substringBefore(". ").take(160)
+    } catch (_: Exception) { "" }
+
+    private fun friendlyError(code: Int, body: String): String = when {
+        body.contains("API key not valid", true) || body.contains("API_KEY_INVALID", true) ->
+            "My brain key isn't valid. Please make a new one at aistudio.google.com and paste it in my settings."
+        body.contains("has not been used in project", true) || body.contains("SERVICE_DISABLED", true) ->
+            "This key is a Google Cloud key without Gemini switched on. Please make a key at aistudio.google.com instead."
+        body.contains("location is not supported", true) || body.contains("FAILED_PRECONDITION", true) ->
+            "Google says Gemini isn't available for this account or region. Reason: ${googleReason(body)}."
+        code == 404 -> "I can't find the AI model named ${prefs.model}. Try gemini-flash-latest in settings."
+        code == 429 -> "I've been thinking a lot! I hit the free limit for now, try again in a minute."
+        else -> "Google said no, error $code: ${googleReason(body).ifBlank { "no reason given" }}."
+    }
+
 }
